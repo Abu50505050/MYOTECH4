@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MYOTECH - PRO CONNECT</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --neon: #00f2fe; --red: #ff1744; }
+        body, html { margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; color: white; height: 100vh;
+            background: linear-gradient(rgba(0,0,0,0.8), rgba(0,0,0,0.9)), 
+            url('https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?q=80&w=1470');
+            background-size: cover; background-position: center; overflow: hidden; }
+        .page { display: none; height: 100vh; padding: 20px; flex-direction: column; justify-content: center; box-sizing: border-box; }
+        .active { display: flex; animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from {opacity: 0;} to {opacity: 1;} }
+        .glass { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(20px); border-radius: 30px; padding: 25px; border: 1px solid rgba(0, 242, 254, 0.3); }
+        .btn { background: linear-gradient(45deg, #00f2fe, #0072ff); color: white; border: none; padding: 18px; border-radius: 15px; font-weight: bold; cursor: pointer; width: 100%; margin-top: 10px; }
+        .card { background: rgba(0,0,0,0.6); padding: 12px; border-radius: 15px; text-align: center; border-bottom: 3px solid var(--neon); }
+        .card b { font-size: 22px; color: var(--neon); }
+        #alert-box { background: var(--red); color: white; padding: 15px; border-radius: 12px; text-align: center; font-weight: bold; display: none; margin-bottom: 10px; animation: blink 0.8s infinite; }
+        @keyframes blink { 0%, 100% {opacity:1} 50% {opacity:0.4} }
+        input { width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 10px; border: none; background: rgba(255,255,255,0.1); color: white; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<div id="scr1" class="page active">
+    <div class="glass">
+        <h2 style="text-align:center; color:var(--neon)">USER PROFILE</h2>
+        <input type="text" placeholder="Full Name">
+        <input type="number" placeholder="Age">
+        <input type="tel" placeholder="Phone Number">
+        <input type="number" placeholder="Weight (kg)">
+        <button class="btn" onclick="nav('scr2')">CONTINUE TO MONITOR</button>
+    </div>
+</div>
+
+<div id="scr2" class="page">
+    <div id="alert-box">⚠️ HIGH FATIGUE DETECTED!</div>
+    <button id="pBtn" class="btn" style="background:#2563eb; margin-bottom:15px;" onclick="connectBLE()">🔗 PAIR WITH SENSOR</button>
+    
+    <div style="height:220px; background:rgba(0,0,0,0.8); border-radius:20px; padding:10px; border:1px solid var(--neon)">
+        <canvas id="emgChart"></canvas>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px;">
+        <div class="card"><small>Fatigue Index</small><br><b id="v_idx">--</b></div>
+        <div class="card"><small>Fatigue Level</small><br><b id="v_lvl">--</b></div>
+        <div class="card"><small>MDF (Hz)</small><br><b id="v_mdf">--</b></div>
+        <div class="card"><small>Angle (°)</small><br><b id="v_ang">--</b></div>
+    </div>
+    
+    <button class="btn" style="background:none; border:1px solid var(--neon)" onclick="nav('scr3')">SETTINGS</button>
+</div>
+
+<div id="scr3" class="page">
+    <div class="glass">
+        <h2 style="color:var(--neon)">SETTINGS</h2>
+        <button class="btn" onclick="alert('Privacy Mode: Active')">Data Privacy</button>
+        <button class="btn" onclick="nav('scr2')" style="background:gray">Back</button>
+    </div>
+</div>
+
+<script>
+    let chart, bleChar, isReal = false, demo;
+
+    function nav(id) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        if(id==='scr2') { initChart(); startDemo(); }
+    }
+
+    function initChart() {
+        if(chart) return;
+        const ctx = document.getElementById('emgChart').getContext('2d');
+        chart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: Array(20).fill(''), datasets: [{ borderColor: '#00f2fe', data: Array(20).fill(0), pointRadius: 0, fill: true, backgroundColor: 'rgba(0, 242, 254, 0.1)', tension: 0.1 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 4095 } } }
+        });
+    }
+
+    // محاكاة بطيئة قبل الاتصال
+    function startDemo() {
+        if(isReal) return;
+        demo = setInterval(() => {
+            if(!isReal) updateUI(Math.floor(Math.random()*15), "Low", 55, 5, Math.random()*400);
+        }, 2000);
+    }
+
+    async function connectBLE() {
+        try {
+            const device = await navigator.bluetooth.requestDevice({
+                filters: [{ name: 'MYOTECH_PRO' }],
+                optionalServices: ['4fafc201-1fb5-459e-8fcc-c5c9c331914b']
+            });
+            const server = await device.gatt.connect();
+            const service = await server.getPrimaryService('4fafc201-1fb5-459e-8fcc-c5c9c331914b');
+            bleChar = await service.getCharacteristic('beb5483e-36e1-4688-b7f5-ea07361b26a8');
+            await bleChar.startNotifications();
+            
+            isReal = true;
+            clearInterval(demo);
+            document.getElementById('pBtn').style.display = 'none';
+
+            bleChar.addEventListener('characteristicvaluechanged', (e) => {
+                let data = new TextDecoder().decode(e.target.value).split(',');
+                updateUI(data[0], data[1], data[2], data[3], data[4]);
+            });
+        } catch (e) { alert("Error: " + e); }
+    }
+
+    function updateUI(idx, lvl, mdf, ang, raw) {
+        document.getElementById('v_idx').innerText = idx + "%";
+        document.getElementById('v_lvl').innerText = lvl;
+        document.getElementById('v_mdf').innerText = mdf;
+        document.getElementById('v_ang').innerText = ang + "°";
+        chart.data.datasets[0].data.shift();
+        chart.data.datasets[0].data.push(raw);
+        chart.update('none');
+        document.getElementById('alert-box').style.display = (idx >= 75) ? 'block' : 'none';
+    }
+</script>
+</body>
+</html>
